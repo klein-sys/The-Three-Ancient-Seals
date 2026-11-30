@@ -52,20 +52,88 @@ try {
   }
   throw Error(`Guardian did not fall: ${id}`);
  };
+ // Use the nearest-target lookup and keyboard/mouse dialog actions, including cancel and retry.
+ const interactAt=async(id,kind)=>page.evaluate(async({id,kind})=>{
+  const {CHEST_SPECS,DOOR_SPECS}=await import('/src/world/levelData.ts');
+  const spec=(kind==='chest'?CHEST_SPECS:DOOR_SPECS).find(spec=>spec.id===id);
+  const a=window.__GAME_APP__;
+  a.saveData.player.x=spec.x;
+  a.saveData.player.z=spec.z+.85;
+  a.updateCheckpointsAndTriggers();
+  const target=a.findNearestInteractable();
+  if(target?.id===id) a.triggerInteraction(target);
+  return target?.id;
+ },{id,kind});
+ const verifyRiddle=async(id,answer,first=false)=>{
+  const dialog=page.locator('#rationalizationDialog');
+  const choices=dialog.getByRole('button').filter({has:page.locator('math')});
+  assert.equal(await interactAt(id,'chest'),id);
+  const before=await page.evaluate(()=>window.__GAME_APP__.getDebugSnapshot());
+  assert.equal(await choices.count(),4);
+  if(first){
+   const prompt=await dialog.locator('[data-equation]').textContent();
+   await page.keyboard.press('Escape');
+   assert.equal(await dialog.isVisible(),false);
+   assert.equal(await interactAt(id,'chest'),id);
+   assert.equal(await dialog.locator('[data-equation]').textContent(),prompt);
+   await page.keyboard.press('Enter'); // First answer is incorrect for the first question.
+   assert.match(await dialog.getByRole('status').textContent(),/incorrect.*Inscription/);
+   assert.equal(await page.evaluate(()=>window.__GAME_APP__.getDebugSnapshot().simTime),before.simTime);
+  }
+  await choices.nth(answer).click();
+  assert.match(await dialog.getByRole('status').textContent(),/^Correct! Key for /);
+  assert.equal(await choices.nth(answer).isDisabled(),true);
+  await dialog.getByRole('button',{name:'Continue'}).click();
+  await page.evaluate(()=>window.__GAME_APP__.continueSavedGame());
+  const after=await page.evaluate(()=>window.__GAME_APP__.getDebugSnapshot());
+  assert.equal(after.inventory.keys,before.inventory.keys+1);
+  assert.ok(after.worldFlags.openedChests.includes(id));
+  assert.notEqual(await interactAt(id,'chest'),id);
+ };
+ const useKey=async(id,kind)=>{
+  const before=await page.evaluate(()=>window.__GAME_APP__.getDebugSnapshot().inventory.keys);
+  assert.equal(await interactAt(id,kind),id);
+  await page.evaluate(()=>window.__GAME_APP__.continueSavedGame());
+  const snap=await page.evaluate(()=>window.__GAME_APP__.getDebugSnapshot());
+  assert.equal(snap.inventory.keys,before-1);
+  assert.ok((kind==='chest'?snap.worldFlags.openedChests:snap.worldFlags.openedDoors).includes(id));
+ };
+ const optionalRiddle=async(number,answer)=>{
+  const cache=`cache_radical_${number}`;
+  assert.equal(await interactAt(cache,'chest'),cache);
+  assert.equal(await page.evaluate(id=>window.__GAME_APP__.getDebugSnapshot().worldFlags.openedChests.includes(id),cache),false);
+  await verifyRiddle(`chest_radical_${number}`,answer);
+  await useKey(cache,'chest');
+ };
  const door=await solve('door_ruins_side','mechanism-seal');assert.ok(door.solved&&door.worldTimeFrozen);results.push({mechanism:'single',...door});
+ await verifyRiddle('chest_ruins_alcove',1,true);
+ await optionalRiddle(2,0);
+ await optionalRiddle(3,2);
  await pose('stone-sentinel',0,-20);
  await fight('boss_stone_sentinel');
+ await useKey('gate_ruins_to_whispers','door');
  await pose('chamber-of-whispers',0,-43.5);
  assert.ok((await solve('mech_rescue_axiom')).solved);
  const chest=await solve('chest_whispers_library','mechanism-crystals');assert.ok(chest.solved&&chest.worldTimeFrozen);
  const firstReward=await page.evaluate(()=>window.__GAME_APP__.saveData.inventory.potions);
  await page.evaluate(()=>window.__GAME_APP__.awardChestOnce('chest_whispers_library',2,1,false));
  assert.equal(await page.evaluate(()=>window.__GAME_APP__.saveData.inventory.potions),firstReward);
+ await verifyRiddle('chest_archive_key',3);
+ await optionalRiddle(5,0);
+ await optionalRiddle(6,1);
+ await optionalRiddle(7,2);
  await fight('boss_arcane_scholar');
+ await useKey('gate_whispers_to_abyss','door');
+ await optionalRiddle(9,3);
  await pose('abyssal-bridge',0,-95);
  assert.ok((await solve('mech_abyss_barrier')).solved);
+ await optionalRiddle(10,0);
+ await optionalRiddle(11,2);
+ await verifyRiddle('chest_abyss_key',0);
  await pose('abyssal-sanctum',0,-110);
  await fight('boss_keeper_equations');
+ await useKey('gate_abyss_to_sanctum','door');
+ results.push({rationalizationQuestions:11,keyedGates:3,optionalCaches:8});
  const seals=await page.evaluate(()=>window.__GAME_APP__.saveData.inventory.seals);assert.equal(new Set(seals).size,3);
  await page.evaluate(()=>{const a=window.__GAME_APP__;a.triggerInteraction({kind:'pedestal',id:'pedestal_three_seals',x:0,z:-136.2,label:'insert'});a.finishDialogue();});
  await pose('eternal-archivist',0,-141);
@@ -88,6 +156,26 @@ try {
   await page.evaluate(()=>{const a=window.__GAME_APP__;a.ui.endingModal.classList.add('hidden');a.returnToMainMenu();});
   results.push({ending:choice,actualStoryFlow:true});
  }
+ const mobile=await browser.newPage({viewport:{width:360,height:640},isMobile:true,hasTouch:true});
+ mobile.on('pageerror',e=>errors.push(e.message));
+ await mobile.goto('http://127.0.0.1:5173');
+ await mobile.waitForFunction(()=>!!window.__GAME_APP__);
+ await mobile.evaluate(()=>{
+  const a=window.__GAME_APP__;
+  cancelAnimationFrame(a.animationFrameId);
+  a.startNewGame();
+  a.finishDialogue();
+  a.triggerInteraction({kind:'chest',id:'chest_ruins_alcove'});
+ });
+ const mobileDialog=mobile.locator('#rationalizationDialog');
+ assert.equal(await mobileDialog.evaluate(dialog=>dialog.scrollWidth<=dialog.clientWidth),true);
+ await mobileDialog.getByRole('button').filter({has:mobile.locator('math')}).nth(1).tap();
+ assert.match(await mobileDialog.getByRole('status').textContent(),/^Correct!/);
+ await mobileDialog.getByRole('button',{name:'Continue'}).tap();
+ assert.equal(await mobileDialog.isVisible(),false);
+ assert.equal(await mobile.evaluate(()=>window.__GAME_APP__.getDebugSnapshot().inputContext),'gameplay');
+ results.push({rationalizationTouch:'360px mobile emulation'});
+ await mobile.close();
  assert.deepEqual(errors,[]);
  await writeFile('docs/adventure-results.json',JSON.stringify({method:'Instrumented positioning and health; real models, combat hits, rewards, rescue choices and cinematic callbacks',results,errors},null,2));
  console.log(JSON.stringify({results,errors},null,2));

@@ -42,6 +42,16 @@ describe('Overhaul regressions',()=>{
   const save=createInitialSaveData();save.inventory.seals=['seal_rates','seal_rates'];const clean=sanitizeSaveData(save)!;
   expect(clean.inventory.seals).toEqual(['seal_rates']);expect(clean.worldFlags.defeatedBosses).toContain('boss_stone_sentinel');
  });
+ it('keeps previously crossed regional gates open when loading an older save',()=>{
+  const save=createInitialSaveData();
+  save.worldFlags.defeatedBosses=['boss_stone_sentinel'];
+  expect(sanitizeSaveData(save)?.worldFlags.openedDoors).toEqual([]);
+
+  save.player.z=-40;
+  save.checkpointId='whispers_entrance';
+  expect(sanitizeSaveData(save)?.worldFlags.openedDoors).toEqual(['gate_ruins_to_whispers']);
+  expect(sanitizeSaveData(save)?.inventory.keys).toBe(0);
+ });
  it('retains current-session checkpoints when browser storage is unavailable',()=>{
   const pm=new PersistenceManager(null);const save=createInitialSaveData();save.inventory.potions=4;
   expect(pm.saveGame(save)).toBe(false);expect(pm.hasValidSave()).toBe(true);expect(pm.loadGameSave().save?.inventory.potions).toBe(4);

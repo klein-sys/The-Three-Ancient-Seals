@@ -385,6 +385,18 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 | null {
   const cp=requestedCp??CHECKPOINTS[0];
   const validPosition=p.z>=allowedDepth && DUNGEON_ROOMS.some(room=>(p.x as number)>=room.minX && (p.x as number)<=room.maxX && (p.z as number)>=room.minZ && (p.z as number)<=room.maxZ);
 
+  const savedOpenedDoors = wf.openedDoors;
+  const openedDoors = DOOR_SPECS.filter(door =>
+    (door.kind === 'energy' || door.keyChestId) && savedOpenedDoors.includes(door.id)
+  ).map(door => door.id);
+  // Older saves can already be beyond a gate that previously opened from boss progress alone.
+  for (const door of DOOR_SPECS) {
+    if (door.keyChestId && !openedDoors.includes(door.id) &&
+      (cp.z < door.z || (validPosition && p.z < door.z))) {
+      openedDoors.push(door.id);
+    }
+  }
+
   return {
     version: 1,
     savedAt: typeof obj.savedAt === 'string' ? obj.savedAt : new Date().toISOString(),
@@ -404,7 +416,7 @@ export function sanitizeSaveData(raw: unknown): SaveDataV1 | null {
       goldRelicLooted: choice==='left',
     },
     worldFlags: {
-      openedDoors: Array.from(new Set(wf.openedDoors.filter(id=>DOOR_SPECS.some(d=>d.id===id && d.kind==='energy')))),
+      openedDoors,
       openedChests: Array.from(new Set(wf.openedChests.filter(id=>CHEST_SPECS.some(c=>c.id===id)))),
       brokenBarriers: Array.from(new Set(wf.brokenBarriers.filter(id=>DOOR_SPECS.some(d=>d.id===id && d.kind==='barrier')))),
       defeatedEnemies: Array.from(new Set(wf.defeatedEnemies.filter(id=>ENEMY_SPAWNS.some(e=>e.id===id && !e.archetypeId.includes('Boss'))))),

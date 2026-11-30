@@ -12,6 +12,7 @@ import {
   HarmonicTrapModel,
   OptimizationChestModel,
 } from '../math/calculusModels';
+import { RATIONALIZATION_QUESTIONS } from '../math/rationalizationQuestions';
 import {
   BoxCollider,
   raycastAgainstBoxes,
@@ -32,6 +33,8 @@ import {
   CHECKPOINTS,
   CHEST_SPECS,
   DOOR_SPECS,
+  ChestSpec,
+  DoorSpec,
   ENEMY_SPAWNS,
   PYLON_SPECS,
   REGION_NAMES,
@@ -54,6 +57,7 @@ import {
   stepCompanions,
 } from './companionController';
 import { MechanismOverlayUI } from '../ui/mechanismUI';
+import { RationalizationUI } from '../ui/rationalizationUI';
 import { SettingsUI } from '../ui/settingsUI';
 import { GameUIManager } from '../ui/uiManager';
 
@@ -62,6 +66,7 @@ type AppState =
   | 'playing'
   | 'paused'
   | 'mechanism'
+  | 'rationalization'
   | 'dialogue'
   | 'decision'
   | 'game_over'
@@ -98,6 +103,7 @@ export class GameApp {
   private ui: GameUIManager;
   private settingsUI: SettingsUI;
   private mechanismUI: MechanismOverlayUI;
+  private rationalizationUI: RationalizationUI;
 
   private renderer!: THREE.WebGLRenderer;
   private scene!: THREE.Scene;
@@ -255,6 +261,7 @@ export class GameApp {
     });
 
     this.mechanismUI = new MechanismOverlayUI(container, this.inputManager, this.sound);
+    this.rationalizationUI = new RationalizationUI(container);
 
     this.inputManager.attach(this.renderer.domElement);
     this.initModelsAndEntitiesFromSave();
@@ -576,6 +583,8 @@ export class GameApp {
 
   private returnToMainMenu(): void {
     if(this.appState!=="main_menu") this.persistence.saveGame(this.saveData);
+    this.appState = 'main_menu';
+    this.rationalizationUI.close();
     this.mechanismUI.close();
     this.ui.closeSubmodals();
     this.ui.hideDialogue();
@@ -588,7 +597,6 @@ export class GameApp {
     this.scene.fog=new THREE.Fog(0x15242c,fog.fogNear,fog.fogFar);
     this.camera.far = fog.far;
     this.camera.updateProjectionMatrix();
-    this.appState = 'main_menu';
     this.inputManager.setContext('menu');
     this.ui.setMainMenuVisible(true, this.persistence.hasValidSave());
   }
@@ -604,8 +612,12 @@ export class GameApp {
     const spec = DOOR_SPECS.find((d) => d.id === id);
     if (!spec) return true;
     const wf = this.saveData.worldFlags;
-
     if (wf.openedDoors.includes(id) || wf.brokenBarriers.includes(id)) return true;
+    return !spec.keyChestId && this.isDoorRequirementMet(spec);
+  }
+
+  private isDoorRequirementMet(spec: DoorSpec): boolean {
+    const wf = this.saveData.worldFlags;
     if (spec.requiredFlag === 'stoneSentinelDefeated') return wf.defeatedBosses.includes('boss_stone_sentinel');
     if (spec.requiredFlag === 'axiomRescued') return wf.axiomRescued;
     if (spec.requiredFlag === 'arcaneScholarDefeated') return wf.defeatedBosses.includes('boss_arcane_scholar');
@@ -692,6 +704,7 @@ export class GameApp {
   }
 
   private fixedUpdate(dt: number): void {
+    if (this.appState === 'rationalization') return;
     this.inputManager.beginSimulationFrame();
 
     if (this.appState === 'mechanism') {
@@ -1071,7 +1084,21 @@ export class GameApp {
       );
     } else if (target.kind === 'door') {
       const spec = DOOR_SPECS.find((d) => d.id === target.id)!;
-      if (spec.kind === 'energy') {
+      if (spec.keyChestId) {
+        if (this.isDoorOpen(spec.id)) return;
+        if (!this.isDoorRequirementMet(spec)) {
+          this.ui.showToast('Defeat the regional guardian to unseal this gate.');
+        } else if (!this.saveData.worldFlags.openedChests.includes(spec.keyChestId)) {
+          const keyChest = CHEST_SPECS.find((chest) => chest.id === spec.keyChestId)!;
+          this.ui.showToast(`Find the key in ${keyChest.label}.`);
+        } else {
+          this.saveData.worldFlags.openedDoors.push(spec.id);
+          this.spendKey();
+          this.persistence.saveGame(this.saveData);
+          this.sound.playMechanismSolved();
+          this.ui.showToast(`${spec.label} unlocked!`);
+        }
+      } else if (spec.kind === 'energy') {
         const model = this.energyModels.get(spec.id)!;
         this.openMechanism('1d', spec.id, spec.label, 'Turn the seal until the current settles. Hold it steady to open the gate.', model, () => {
           if (!this.saveData.worldFlags.openedDoors.includes(spec.id)) {
@@ -1091,7 +1118,17 @@ export class GameApp {
       }
     } else if (target.kind === 'chest') {
       const spec = CHEST_SPECS.find((c) => c.id === target.id)!;
-      if (spec.kind === 'standard') {
+      if (this.saveData.worldFlags.openedChests.includes(spec.id)) return;
+      if (spec.kind === 'rationalization') {
+        this.openRationalizationChest(spec);
+      } else if (spec.kind === 'keyCache') {
+        if (spec.keyChestId && this.saveData.worldFlags.openedChests.includes(spec.keyChestId)) {
+          this.spendKey();
+          this.awardChestOnce(spec.id, spec.rewards.potions, spec.rewards.keys, false);
+        } else {
+          this.ui.showToast(`${spec.label} needs its matching key.`);
+        }
+      } else if (spec.kind === 'standard') {
         this.awardChestOnce(spec.id, spec.rewards.potions, spec.rewards.keys, false);
       } else if (spec.kind === 'optimization') {
         const model = this.optModels.get(spec.id)!;
@@ -1146,6 +1183,40 @@ export class GameApp {
       }
       this.triggerAxiomSacrificeCinematic();
     }
+  }
+
+  private spendKey(): void {
+    this.saveData.inventory.keys = Math.max(0, this.saveData.inventory.keys - 1);
+  }
+
+  private openRationalizationChest(spec: ChestSpec): void {
+    const previousPointerLock = this.inputManager.isPointerLocked();
+    const match = DOOR_SPECS.find((door) => door.id === spec.unlocksId)
+      ?? CHEST_SPECS.find((chest) => chest.id === spec.unlocksId);
+    const reward = match ? `Key for ${match.label}` : 'Key';
+    this.appState = 'rationalization';
+    this.inputManager.setContext('dialog');
+    this.touchUI.setVisible(false);
+    this.rationalizationUI.open(
+      spec.label,
+      RATIONALIZATION_QUESTIONS[spec.questionId!],
+      this.saveData.worldFlags.axiomRescued,
+      reward,
+      () => {
+        this.awardChestOnce(spec.id, spec.rewards.potions, spec.rewards.keys, false);
+        this.sound.playMechanismSolved();
+        this.nearbyInteractable = null;
+        this.syncVisualsFromState();
+        this.updateHUDDisplay();
+      },
+      () => {
+        if (this.appState !== 'rationalization') return;
+        this.appState = 'playing';
+        this.inputManager.setContext('gameplay');
+        this.syncInterfaceModeVisibility();
+        if (previousPointerLock) this.inputManager.requestPointerLock();
+      },
+    );
   }
 
   private awardChestOnce(chestId: string, potions: number, keys: number, goldRelic: boolean): void {
@@ -1589,6 +1660,16 @@ export class GameApp {
         : 'Head North to the Exit Binding Lever';
     }
     if (wf.sealsInserted) return 'Defeat The Eternal Archivist by stabilizing its energy pylons';
+    const currentGate = DOOR_SPECS.find((door) =>
+      door.region === this.saveData.currentRegionId && door.keyChestId &&
+      this.isDoorRequirementMet(door) && !this.isDoorOpen(door.id)
+    );
+    if (currentGate) {
+      const keyChest = CHEST_SPECS.find((chest) => chest.id === currentGate.keyChestId)!;
+      if (wf.openedChests.includes(keyChest.id)) return `Use the key at ${currentGate.label}`;
+      const location = keyChest.id === 'chest_ruins_alcove' ? ' behind the Stillwater Seal' : '';
+      return `Find the key in ${keyChest.label}${location}`;
+    }
     if (this.saveData.inventory.seals.length >= 3) return 'Insert the Three Ancient Seals at the Sanctum Pedestal';
     if (!wf.defeatedBosses.includes('boss_stone_sentinel')) return 'Collect the First Ancient Seal from The Stone Sentinel';
     if (!wf.axiomRescued) return 'Rescue Axiom in the West Library Wing';

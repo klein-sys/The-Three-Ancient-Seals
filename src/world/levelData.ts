@@ -28,6 +28,7 @@ export interface DoorSpec {
   region: RegionId;
   label: string;
   energyConfig?: EnergyDoorConfig;
+  keyChestId?: string;
   requiredFlag?: 'stoneSentinelDefeated' | 'axiomRescued' | 'arcaneScholarDefeated' | 'keeperDefeated' | 'sealsInserted' | 'archivistDefeated' | 'axiomSacrificed';
 }
 
@@ -37,7 +38,10 @@ export interface ChestSpec {
   z: number;
   region: RegionId;
   label: string;
-  kind: 'standard' | 'optimization' | 'greedyGold';
+  kind: 'standard' | 'optimization' | 'greedyGold' | 'rationalization' | 'keyCache';
+  questionId?: number;
+  keyChestId?: string;
+  unlocksId?: string;
   optConfig?: OptimizationChestConfig;
   rewards: {
     potions: number;
@@ -162,6 +166,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
     region: 'ruins',
     label: 'Gate to Chamber of Whispers',
     requiredFlag: 'stoneSentinelDefeated',
+    keyChestId: 'chest_ruins_alcove',
   },
   {
     id: 'gate_whispers_sanctum',
@@ -186,6 +191,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
     region: 'whispers',
     label: 'Gate to Abyssal Sanctum',
     requiredFlag: 'arcaneScholarDefeated',
+    keyChestId: 'chest_archive_key',
   },
   {
     id: 'door_abyss_barrier',
@@ -209,6 +215,7 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
     region: 'abyss',
     label: 'Gate to Final Sanctum',
     requiredFlag: 'keeperDefeated',
+    keyChestId: 'chest_abyss_key',
   },
   {
     id: 'gate_sanctum_seal',
@@ -260,6 +267,23 @@ export const DOOR_SPECS: readonly DoorSpec[] = [
   },
 ];
 
+function optionalKeyCache(questionId: number, name: string, region: RegionId, x: number, z: number, cacheX: number, cacheZ: number): ChestSpec[] {
+  const keyChestId = `chest_radical_${questionId}`;
+  const cacheId = `cache_radical_${questionId}`;
+  return [
+    {
+      id: keyChestId, x, z, region, label: `${name} Key Chest`,
+      kind: 'rationalization', questionId, unlocksId: cacheId,
+      rewards: { potions: 0, keys: 1 },
+    },
+    {
+      id: cacheId, x: cacheX, z: cacheZ, region, label: `${name} Cache`,
+      kind: 'keyCache', keyChestId,
+      rewards: { potions: 1, keys: 0 },
+    },
+  ];
+}
+
 export const CHEST_SPECS: readonly ChestSpec[] = [
   {
     id: 'chest_ruins_alcove',
@@ -267,9 +291,31 @@ export const CHEST_SPECS: readonly ChestSpec[] = [
     z: 0,
     region: 'ruins',
     label: 'Forgotten Strongbox',
-    kind: 'standard',
+    kind: 'rationalization',
+    questionId: 1,
+    unlocksId: 'gate_ruins_to_whispers',
     rewards: { potions: 1, keys: 1 },
   },
+  {
+    id: 'chest_archive_key', x: 7, z: -57, region: 'whispers',
+    label: 'Archive Key Chest', kind: 'rationalization', questionId: 4,
+    unlocksId: 'gate_whispers_to_abyss',
+    rewards: { potions: 0, keys: 1 },
+  },
+  {
+    id: 'chest_abyss_key', x: 8, z: -117, region: 'abyss',
+    label: 'Warden’s Key Chest', kind: 'rationalization', questionId: 8,
+    unlocksId: 'gate_abyss_to_sanctum',
+    rewards: { potions: 0, keys: 1 },
+  },
+  ...optionalKeyCache(2, 'Mossstone', 'ruins', -4, 3, 4, -3),
+  ...optionalKeyCache(3, 'Sentinel', 'ruins', -7.5, -20, -7.5, -27),
+  ...optionalKeyCache(5, 'Scribe’s', 'whispers', 6, -46, 6, -51),
+  ...optionalKeyCache(6, 'West Wing', 'whispers', -20, -52, -17, -54),
+  ...optionalKeyCache(7, 'Scholar’s', 'whispers', 7, -71, 7, -79),
+  ...optionalKeyCache(9, 'Shrine', 'abyss', 9, -87.5, 13, -92),
+  ...optionalKeyCache(10, 'Bridgekeeper’s', 'abyss', -3.5, -90, -2.7, -105.5),
+  ...optionalKeyCache(11, 'Abyssal', 'abyss', -8, -112, -8, -122),
   {
     id: 'chest_whispers_library',
     x: -18,

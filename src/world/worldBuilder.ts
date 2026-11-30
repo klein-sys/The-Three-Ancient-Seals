@@ -385,7 +385,7 @@ export function buildGameWorld(
 
     const glowMesh = new THREE.Mesh(
       new THREE.SphereGeometry(0.22, 10, 10),
-      new THREE.MeshBasicMaterial({ color: spec.kind === 'greedyGold' ? 0xfbbf24 : 0x38bdf8 })
+      new THREE.MeshBasicMaterial({ color: spec.kind === 'greedyGold' || spec.kind === 'rationalization' ? 0xfbbf24 : 0x38bdf8 })
     );
     glowMesh.position.set(0, 0.65, 0);
     root.add(glowMesh);

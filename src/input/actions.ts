@@ -25,7 +25,7 @@ export interface ActionBinding {
 
 export type ControlBindings = Record<GameAction, ActionBinding>;
 
-export type InputContext = 'menu' | 'gameplay' | 'mechanism' | 'rebinding';
+export type InputContext = 'menu' | 'gameplay' | 'mechanism' | 'dialog' | 'rebinding';
 
 export interface ActionMetadata {
   action: GameAction;

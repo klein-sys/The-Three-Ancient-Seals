@@ -1,6 +1,6 @@
 # The Three Ancient Seals: Echoes of the Forgotten Dungeon
 
-A playable third-person 3D fantasy action RPG built with Three.js and TypeScript where differential calculus models drive core dungeon mechanisms, combat telegraphs, harmonic traps, and ancient boss wards—experienced directly through spatial motion, timing, and mechanical stabilization rather than equation entry or multiple-choice quizzes.
+A playable third-person 3D fantasy action RPG built with Three.js and TypeScript where differential calculus models drive core dungeon mechanisms, combat telegraphs, harmonic traps, and ancient boss wards—experienced directly through spatial motion, timing, and mechanical stabilization. Key chests add multiple-choice challenges on rationalizing radicals.
 
 ## Quick Start
 
@@ -28,11 +28,15 @@ npm run preview
 ### Automated Verification Commands
 ```bash
 npm run typecheck         # Strict TypeScript check (tsc --noEmit)
-npm test                  # Vitest mathematical, persistence, combat, and input regression suite (21 tests)
+npm test                  # Vitest mathematical, persistence, combat, and input regression suite
 node tests/e2e_verify.mjs # Headless Chrome E2E suite (controls, saves, 1D/2D puzzles, touch, endings, file:// launch)
 ```
 
 ---
+
+## Rationalization Key Chests
+
+Gold-lit key chests present one of 11 four-choice radical problems. A wrong answer gives a hint and lets you retry. A correct answer grants a key for the named gate or cache and shows the simplification. Each regional exit requires both its guardian’s defeat and its matching key. The Forgotten Strongbox behind the Stillwater Seal holds the first required key.
 
 ## Differential Calculus Mechanics
 

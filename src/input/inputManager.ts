@@ -408,6 +408,7 @@ export class InputManager {
   }
 
   private handleKeyDown(e: KeyboardEvent): void {
+    if (this.context === 'dialog') return;
     if(e.repeat) return; // Held sources persist; repeats must never resurrect cleared inputs.
     this.reportDesktopActivity();
 
